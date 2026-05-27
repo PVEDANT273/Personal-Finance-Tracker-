@@ -16,7 +16,7 @@ def hello(name: str = 'World'):
 
 def validate_category(value: str) -> str:
     if value.lower() not in CATEGORIES:
-        opts = ''.join(CATEGORIES)
+        opts = ', '.join(CATEGORIES)
         raise typer.BadParameter(f'Choose from: {opts}')
     return value.lower()
 
@@ -40,7 +40,8 @@ def add(amount: float=typer.Argument(..., help='Amount(negative = expense)'),
         raise typer.Exit(1)
 
     sign = '+' if amount >= 0 else ''
-    typer.secho(f"Added {sign}{amount}[{category}]", fg=typer.colors.GREEN)
+    color = typer.colors.GREEN if amount >= 0 else typer.colors.RED
+    typer.secho(f"Added {sign}{amount:.2f} [{category}]", fg=color)
 
 
 @app.command(name="list")
@@ -54,10 +55,10 @@ def list_transactions(
     params = []
 
     if category:
-        query += 'WHERE category = ?'
+        query += ' WHERE category = ?'
         params.append(category)
     
-    query += 'ORDER BY date DESC LIMIT ?'
+    query += ' ORDER BY date DESC LIMIT ?'
     params.append(limit)
 
     try:
@@ -68,7 +69,7 @@ def list_transactions(
         typer.secho(f'Database error: {e}', fg=typer.colors.RED, err=True)
         raise typer.Exit(1)
 
-    table = Table(show_header=True, header_style='bold_green')
+    table = Table(show_header=True, header_style='green')
 
     for col in ('ID', 'Date', 'Category', 'Amount', 'Note'):
         table.add_column(col)
@@ -79,7 +80,7 @@ def list_transactions(
             str(r['id']), 
             r['date'], 
             r['category'],
-            f'[{color}]{r["amount"]:+ .2f}[/{color}]',
+            f'[{color}]{r["amount"]:+.2f}[/{color}]',
             r['note'] or ''
         )
     
@@ -96,7 +97,7 @@ def report(
         with get_conn() as conn:
             rows = conn.execute('''
                 SELECT category,
-                    SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) as income
+                    SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) as income,
                     SUM(CASE WHEN amount < 0 THEN amount ELSE 0 END) as expense
                 FROM transactions
                 WHERE date LIKE ?
@@ -104,7 +105,7 @@ def report(
             ''', (f'{month}%', )).fetchall()
 
     except sqlite3.Error as e:
-        typer.secho(f'Databse Error: {e}', fg=typer.colors.RED, err=True)
+        typer.secho(f'Database Error: {e}', fg=typer.colors.RED, err=True)
         raise typer.Exit(1)
     
     total_in = sum(r['income'] for r in rows)
@@ -112,8 +113,8 @@ def report(
     net = total_in + total_out
 
     console.print(f'[bold]Report for {month}[/bold]')
-    console.print(f'Income: [green]+{total_in: .2f}[/green]')
-    console.print(f'Expense: [red]-{total_out: .2f}[/red]')
+    console.print(f'Income: [green]+{total_in:.2f}[/green]')
+    console.print(f'Expense: [red]{total_out:.2f}[/red]')
 
     net_color = 'green' if net >= 0 else 'red'
     console.print(f'Net : [{net_color}]{net: .2f}[/{net_color}]')
@@ -121,7 +122,7 @@ def report(
 @app.command()
 def delete(
     id: int = typer.Argument(..., help="Transaction ID to delete"),
-    yes: bool = typer.Argument(False, '--yes', '--y', help='Skip Confirmation'),
+    yes: bool = typer.Option(False, '--yes', '--y', help='Skip Confirmation'),
 ):
     init_db()
     if not yes:
@@ -134,9 +135,9 @@ def delete(
         with get_conn() as conn:
             conn.execute('DELETE FROM transactions WHERE id = ?', (id,))
             typer.secho(f'Delete transaction {id}', fg=typer.colors.RED)
-            
+
     except sqlite3.Error as e:
-        typer.secho(f'Databse Error: {e}', fg=typer.colors.RED, err=True)
+        typer.secho(f'Database Error: {e}', fg=typer.colors.RED, err=True)
         raise typer.Exit(1)
 
 

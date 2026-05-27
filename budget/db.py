@@ -24,6 +24,6 @@ def init_db():
         ''')
 
 CATEGORIES = ['salary', 'freelance', 'investment', 'food', 'transport',
-    'rent', 'utilities', 'entertainment', 'health', 'medicine',
+    'rent', 'utilities', 'entertainment', 'health', 'medicine', 'fees'
     'other'
 ]
