@@ -22,3 +22,8 @@ def init_db():
                      date    TEXT NOT NULL
             )
         ''')
+
+CATEGORIES = ['salary', 'freelance', 'investment', 'food', 'transport',
+    'rent', 'utilities', 'entertainment', 'health', 'medicine',
+    'other'
+]

@@ -2,7 +2,8 @@ import typer
 from rich.console import Console 
 from rich.table import Table
 from datetime import date
-from .db import get_conn, init_db
+from .db import get_conn, init_db, CATEGORIES
+import sqlite3
 
 
 app = typer.Typer()
@@ -13,19 +14,31 @@ def hello(name: str = 'World'):
     typer.echo(f"Hello {name}")
 
 
+def validate_category(value: str) -> str:
+    if value.lower() not in CATEGORIES:
+        opts = ''.join(CATEGORIES)
+        raise typer.BadParameter(f'Choose from: {opts}')
+    return value.lower()
+
 @app.command()
 def add(amount: float=typer.Argument(..., help='Amount(negative = expense)'),
-        category: str=typer.Argument(..., help='Category e.g food, salary'),
+        category: str=typer.Argument(..., help='Category e.g food, salary', callback=validate_category),
         note: str=typer.Option('','--note', '-n', help='Optional note')
     ):
     init_db()
     today = date.today().isoformat()
-    with get_conn() as conn:
-        conn.execute(
-            'INSERT INTO transactions(amount, category, note, date) '
-            'VALUES (?, ?, ?, ?)',
-            (amount, category, note, today),
-        )
+    try:
+        with get_conn() as conn:
+            conn.execute(
+                'INSERT INTO transactions(amount, category, note, date) '
+                'VALUES (?, ?, ?, ?)',
+                (amount, category, note, today),
+            )
+    except sqlite3.Error as e:
+        typer.secho(f'Datebase Error: {e}', fg=typer.colors.RED, err=True) # Passing err=True to secho sends the message to stderr instead of stdout. This matters
+                                                                           # when piping output to other commands.
+        raise typer.Exit(1)
+
     sign = '+' if amount >= 0 else ''
     typer.secho(f"Added {sign}{amount}[{category}]", fg=typer.colors.GREEN)
 
@@ -47,8 +60,13 @@ def list_transactions(
     query += 'ORDER BY date DESC LIMIT ?'
     params.append(limit)
 
-    with get_conn() as conn:
-        rows = conn.execute(query, params).fetchall()
+    try:
+        with get_conn() as conn:
+            rows = conn.execute(query, params).fetchall()
+
+    except sqlite3.Error as e:
+        typer.secho(f'Database error: {e}', fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
 
     table = Table(show_header=True, header_style='bold_green')
 
@@ -74,17 +92,21 @@ def report(
     init_db()
     if not month:
         month = date.today().strftime('%Y-%m')
+    try:
+        with get_conn() as conn:
+            rows = conn.execute('''
+                SELECT category,
+                    SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) as income
+                    SUM(CASE WHEN amount < 0 THEN amount ELSE 0 END) as expense
+                FROM transactions
+                WHERE date LIKE ?
+                GROUP BY category                          
+            ''', (f'{month}%', )).fetchall()
 
-    with get_conn() as conn:
-        rows = conn.execute('''
-            SELECT category,
-                SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) as income
-                SUM(CASE WHEN amount < 0 THEN amount ELSE 0 END) as expense
-            FROM transactions
-            WHERE date LIKE ?
-            GROUP BY category                          
-        ''', (f'{month}%', )).fetchall()
-
+    except sqlite3.Error as e:
+        typer.secho(f'Databse Error: {e}', fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    
     total_in = sum(r['income'] for r in rows)
     total_out = sum(r['expense'] for r in rows)
     net = total_in + total_out
@@ -108,10 +130,14 @@ def delete(
             typer.echo("Aborted.")
             raise typer.Exit()
     
-    with get_conn() as conn:
-        conn.execute('DELETE FROM transactions WHERE id = ?', (id,))
-        typer.secho(f'Delete transaction {id}', fg=typer.colors.RED)
-
+    try:
+        with get_conn() as conn:
+            conn.execute('DELETE FROM transactions WHERE id = ?', (id,))
+            typer.secho(f'Delete transaction {id}', fg=typer.colors.RED)
+            
+    except sqlite3.Error as e:
+        typer.secho(f'Databse Error: {e}', fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
 
 
 if __name__ == '__main__':
